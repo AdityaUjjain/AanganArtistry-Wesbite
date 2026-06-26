@@ -26,7 +26,7 @@ export type LocalOrder = {
   status: "PENDING" | "CONFIRMED" | "CANCELLED";
   paymentStatus: "PENDING" | "PAID" | "FAILED";
   shippingAddress: string;
-  razorpayOrderId: string;
+  razorpayOrderId?: string;
   razorpayPaymentId?: string;
   razorpaySignature?: string;
   failureReason?: string;
@@ -80,6 +80,20 @@ export async function markLocalOrderPaid(input: {
     paymentStatus: "PAID",
     razorpayPaymentId: input.razorpayPaymentId,
     razorpaySignature: input.razorpaySignature,
+    updatedAt: new Date().toISOString()
+  };
+  await writeOrders(orders);
+  return orders[index];
+}
+
+export async function attachLocalRazorpayOrder(orderId: string, razorpayOrderId: string) {
+  const orders = await readOrders();
+  const index = orders.findIndex((order) => order.id === orderId);
+  if (index === -1) return null;
+
+  orders[index] = {
+    ...orders[index],
+    razorpayOrderId,
     updatedAt: new Date().toISOString()
   };
   await writeOrders(orders);

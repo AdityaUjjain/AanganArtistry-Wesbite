@@ -27,6 +27,8 @@ export async function createRazorpayOrder(input: { amount: number; currency?: st
       receipt: input.receipt,
       payment_capture: 1
     })
+  }).catch((error) => {
+    throw new Error(`Razorpay could not be reached: ${error instanceof Error ? error.message : "network request failed"}`);
   });
 
   const payload = await response.json().catch(() => null);
