@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { audit } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { saveLocalOrder } from "@/lib/local-order-store";
 import { createRazorpayOrder, RAZORPAY_KEY_ID } from "@/lib/razorpay";
 import { logServerError, serviceUnavailable } from "@/lib/runtime";
 
@@ -33,35 +34,55 @@ export async function POST(request: Request) {
     const total = subtotal + shipping;
     const id = `AA-${Date.now().toString(36).toUpperCase()}-${randomBytes(2).toString("hex").toUpperCase()}`;
     const razorpayOrder = await createRazorpayOrder({ amount: total * 100, receipt: id });
-    const customer = await db.customer.upsert({
-      where: { email: input.data.customer.email.toLowerCase() },
-      update: { name: input.data.customer.name, phone: input.data.customer.phone, address: input.data.customer.address },
-      create: { ...input.data.customer, email: input.data.customer.email.toLowerCase() }
-    });
-    const order = await db.order.create({
-      data: {
+
+    try {
+      const customer = await db.customer.upsert({
+        where: { email: input.data.customer.email.toLowerCase() },
+        update: { name: input.data.customer.name, phone: input.data.customer.phone, address: input.data.customer.address },
+        create: { ...input.data.customer, email: input.data.customer.email.toLowerCase() }
+      });
+      const order = await db.order.create({
+        data: {
+          id,
+          customerId: customer.id,
+          subtotal,
+          shipping,
+          total,
+          razorpayOrderId: razorpayOrder.id,
+          shippingAddress: input.data.customer.address,
+          items: {
+            create: input.data.lines.map((line) => ({
+              productId: line.product.id.startsWith("custom-") ? null : line.product.id,
+              productName: line.product.name,
+              variant: line.product.subtitle,
+              unitPrice: line.product.price,
+              quantity: line.quantity
+            }))
+          }
+        }
+      });
+      await audit("ORDER_CREATED", "Order", order.id, { total: order.total, razorpayOrderId: razorpayOrder.id }).catch((error) => {
+        logServerError("order-audit", error);
+      });
+    } catch (error) {
+      logServerError("order-db-fallback", error);
+      await saveLocalOrder({
         id,
-        customerId: customer.id,
+        customer: { ...input.data.customer, email: input.data.customer.email.toLowerCase() },
+        lines: input.data.lines,
         subtotal,
         shipping,
         total,
-        razorpayOrderId: razorpayOrder.id,
+        status: "PENDING",
+        paymentStatus: "PENDING",
         shippingAddress: input.data.customer.address,
-        items: {
-          create: input.data.lines.map((line) => ({
-            productId: line.product.id.startsWith("custom-") ? null : line.product.id,
-            productName: line.product.name,
-            variant: line.product.subtitle,
-            unitPrice: line.product.price,
-            quantity: line.quantity
-          }))
-        }
-      }
-    });
-    await audit("ORDER_CREATED", "Order", order.id, { total: order.total, razorpayOrderId: razorpayOrder.id });
+        razorpayOrderId: razorpayOrder.id
+      });
+    }
+
     return NextResponse.json({
       data: {
-        id: order.id,
+        id,
         amount: razorpayOrder.amount,
         currency: razorpayOrder.currency,
         keyId: RAZORPAY_KEY_ID,
