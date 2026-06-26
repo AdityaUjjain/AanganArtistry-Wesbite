@@ -160,6 +160,9 @@ model Order {
   shipping      Int         @default(0)
   total         Int
   paymentStatus String      @default("PENDING")
+  razorpayOrderId String?
+  razorpayPaymentId String?
+  razorpaySignature String?
   shippingAddress String
   adminNotes    String?
   customerNotes String?
@@ -171,6 +174,7 @@ model Order {
 
   @@index([status, createdAt])
   @@index([customerId])
+  @@index([razorpayOrderId])
 }
 
 model OrderItem {

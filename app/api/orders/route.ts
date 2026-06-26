@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { audit } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { createRazorpayOrder, RAZORPAY_KEY_ID } from "@/lib/razorpay";
 import { logServerError, serviceUnavailable } from "@/lib/runtime";
 
 const orderSchema = z.object({
@@ -29,7 +30,9 @@ export async function POST(request: Request) {
   try {
     const subtotal = input.data.lines.reduce((sum, line) => sum + line.product.price * line.quantity, 0);
     const shipping = subtotal >= 999 ? 0 : 99;
+    const total = subtotal + shipping;
     const id = `AA-${Date.now().toString(36).toUpperCase()}-${randomBytes(2).toString("hex").toUpperCase()}`;
+    const razorpayOrder = await createRazorpayOrder({ amount: total * 100, receipt: id });
     const customer = await db.customer.upsert({
       where: { email: input.data.customer.email.toLowerCase() },
       update: { name: input.data.customer.name, phone: input.data.customer.phone, address: input.data.customer.address },
@@ -41,7 +44,8 @@ export async function POST(request: Request) {
         customerId: customer.id,
         subtotal,
         shipping,
-        total: subtotal + shipping,
+        total,
+        razorpayOrderId: razorpayOrder.id,
         shippingAddress: input.data.customer.address,
         items: {
           create: input.data.lines.map((line) => ({
@@ -54,8 +58,16 @@ export async function POST(request: Request) {
         }
       }
     });
-    await audit("ORDER_CREATED", "Order", order.id, { total: order.total });
-    return NextResponse.json({ data: { id: order.id } }, { status: 201 });
+    await audit("ORDER_CREATED", "Order", order.id, { total: order.total, razorpayOrderId: razorpayOrder.id });
+    return NextResponse.json({
+      data: {
+        id: order.id,
+        amount: razorpayOrder.amount,
+        currency: razorpayOrder.currency,
+        keyId: RAZORPAY_KEY_ID,
+        razorpayOrderId: razorpayOrder.id
+      }
+    }, { status: 201 });
   } catch (error) {
     logServerError("order-create", error);
     return serviceUnavailable("Unable to submit the order right now.");

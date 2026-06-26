@@ -204,6 +204,9 @@ em { color: var(--terracotta); font-weight: 500; }
 .checkout-empty h1, .checkout-success h1, .not-found h1 { margin: .5rem 0 1rem; font-size: clamp(4rem, 9vw, 8rem); line-height: .8; }
 .checkout-empty > p:not(.kicker), .checkout-success > p:not(.kicker) { max-width: 560px; margin-bottom: 2rem; color: var(--muted); line-height: 1.7; }
 .success-mark { display: grid; width: 64px; height: 64px; margin-bottom: 2rem; color: white; background: var(--leaf); border-radius: 50%; place-items: center; }
+.failed-mark { background: #b54535; }
+.result-actions { display: flex; gap: 1.2rem; flex-wrap: wrap; align-items: center; justify-content: center; }
+.button:disabled { opacity: .65; cursor: wait; transform: none; }
 .not-found > span { color: #e6ddd0; font: 600 clamp(7rem, 20vw, 18rem)/.7 var(--display); }
 
 .admin-dashboard { display: grid; grid-template-columns: 82px 1fr; min-height: 100vh; margin-top: -82px; background: #f3f2ee; }
