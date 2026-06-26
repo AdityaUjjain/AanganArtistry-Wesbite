@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
+    "type-check": "tsc --noEmit",
     "test": "node --test tests/store.test.mjs",
     "check": "npm run typecheck && npm run lint && npm test && npm run build",
     "db:generate": "prisma generate",

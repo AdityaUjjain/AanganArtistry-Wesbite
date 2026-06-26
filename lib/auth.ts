@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 
 const accessCookie = "aangan_access";
 const refreshCookie = "aangan_refresh";
-const secret = new TextEncoder().encode(process.env.AUTH_SECRET || "");
+const encoder = new TextEncoder();
 
 export type AuthUser = { id: string; email: string; name: string; role: string };
 
@@ -13,12 +13,18 @@ function tokenHash(value: string) {
   return createHash("sha256").update(value).digest("hex");
 }
 
-function assertSecret() {
-  if (secret.length < 32) throw new Error("AUTH_SECRET must contain at least 32 characters.");
+function getAuthSecret() {
+  const secret = encoder.encode(process.env.AUTH_SECRET || "");
+  if (secret.length < 32) {
+    throw new Error(
+      "AUTH_SECRET must be set to at least 32 characters before authentication can create or verify sessions."
+    );
+  }
+  return secret;
 }
 
 export async function createSession(user: AuthUser) {
-  assertSecret();
+  const secret = getAuthSecret();
   const refreshToken = randomBytes(48).toString("base64url");
   const requestHeaders = await headers();
   await db.session.create({
@@ -38,9 +44,9 @@ export async function createSession(user: AuthUser) {
 }
 
 export async function getAuthUser(): Promise<AuthUser | null> {
-  assertSecret();
   const token = (await cookies()).get(accessCookie)?.value;
   if (!token) return null;
+  const secret = getAuthSecret();
   try {
     const { payload } = await jwtVerify(token, secret);
     return { id: String(payload.id), email: String(payload.email), name: String(payload.name), role: String(payload.role) };
