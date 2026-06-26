@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
+import { logServerError, serviceUnavailable } from "@/lib/runtime";
 
 const allowed = new Map([["image/png", ".png"], ["image/jpeg", ".jpg"], ["image/webp", ".webp"]]);
 
@@ -19,7 +20,9 @@ export async function POST(request: Request) {
     await mkdir(directory, { recursive: true });
     await writeFile(join(directory, filename), Buffer.from(await file.arrayBuffer()));
     return NextResponse.json({ data: { url: `/uploads/${filename}` } }, { status: 201 });
-  } catch {
-    return NextResponse.json({ error: "Upload failed." }, { status: 401 });
+  } catch (error) {
+    if (error instanceof Error && error.message === "UNAUTHORIZED") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    logServerError("admin-upload", error);
+    return serviceUnavailable("Upload failed.");
   }
 }

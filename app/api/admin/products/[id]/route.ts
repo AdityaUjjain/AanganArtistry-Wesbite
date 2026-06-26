@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { audit, requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { productSchema } from "@/lib/product-schema";
+import { logServerError, serviceUnavailable } from "@/lib/runtime";
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -17,7 +18,8 @@ export async function PUT(request: Request, context: Context) {
     return NextResponse.json({ data: product });
   } catch (error) {
     if (error instanceof Error && error.message === "UNAUTHORIZED") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    return NextResponse.json({ error: "Unable to update product." }, { status: 409 });
+    logServerError("admin-product-update", error);
+    return serviceUnavailable("Unable to update product.");
   }
 }
 
@@ -30,6 +32,7 @@ export async function DELETE(_request: Request, context: Context) {
     return NextResponse.json({ data: product });
   } catch (error) {
     if (error instanceof Error && error.message === "UNAUTHORIZED") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    return NextResponse.json({ error: "Unable to archive product." }, { status: 409 });
+    logServerError("admin-product-archive", error);
+    return serviceUnavailable("Unable to archive product.");
   }
 }

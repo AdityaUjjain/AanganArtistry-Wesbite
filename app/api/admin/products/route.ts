@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { audit, requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { productSchema } from "@/lib/product-schema";
+import { logServerError, serviceUnavailable } from "@/lib/runtime";
 
 export async function GET(request: NextRequest) {
   try {
@@ -14,8 +15,10 @@ export async function GET(request: NextRequest) {
       orderBy: { updatedAt: "desc" }
     });
     return NextResponse.json({ data: products });
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  } catch (error) {
+    if (error instanceof Error && error.message === "UNAUTHORIZED") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    logServerError("admin-products-list", error);
+    return serviceUnavailable("Unable to load products.");
   }
 }
 
@@ -29,6 +32,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ data: product }, { status: 201 });
   } catch (error) {
     if (error instanceof Error && error.message === "UNAUTHORIZED") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    return NextResponse.json({ error: "Unable to create product." }, { status: 409 });
+    logServerError("admin-product-create", error);
+    return serviceUnavailable("Unable to create product.");
   }
 }

@@ -1,5 +1,7 @@
 import type { Product as DbProduct } from "@prisma/client";
+import { products as fallbackProducts } from "@/lib/data";
 import { db } from "@/lib/db";
+import { logServerError } from "@/lib/runtime";
 import type { Product } from "@/lib/types";
 
 export function toStoreProduct(product: DbProduct): Product {
@@ -21,9 +23,14 @@ export function toStoreProduct(product: DbProduct): Product {
 }
 
 export async function getStoreProducts() {
-  const rows = await db.product.findMany({
-    where: { status: "ACTIVE", deletedAt: null, OR: [{ publishDate: null }, { publishDate: { lte: new Date() } }] },
-    orderBy: [{ displayOrder: "asc" }, { createdAt: "desc" }]
-  });
-  return rows.map(toStoreProduct);
+  try {
+    const rows = await db.product.findMany({
+      where: { status: "ACTIVE", deletedAt: null, OR: [{ publishDate: null }, { publishDate: { lte: new Date() } }] },
+      orderBy: [{ displayOrder: "asc" }, { createdAt: "desc" }]
+    });
+    return rows.map(toStoreProduct);
+  } catch (error) {
+    logServerError("store-products", error);
+    return fallbackProducts;
+  }
 }

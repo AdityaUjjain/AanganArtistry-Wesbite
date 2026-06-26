@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { cookies, headers } from "next/headers";
 import { SignJWT, jwtVerify } from "jose";
 import { db } from "@/lib/db";
+import { logServerError } from "@/lib/runtime";
 
 const accessCookie = "aangan_access";
 const refreshCookie = "aangan_refresh";
@@ -46,11 +47,12 @@ export async function createSession(user: AuthUser) {
 export async function getAuthUser(): Promise<AuthUser | null> {
   const token = (await cookies()).get(accessCookie)?.value;
   if (!token) return null;
-  const secret = getAuthSecret();
   try {
+    const secret = getAuthSecret();
     const { payload } = await jwtVerify(token, secret);
     return { id: String(payload.id), email: String(payload.email), name: String(payload.name), role: String(payload.role) };
-  } catch {
+  } catch (error) {
+    logServerError("auth-user", error);
     return null;
   }
 }
@@ -64,21 +66,31 @@ export async function requireAdmin() {
 export async function revokeSession() {
   const cookieStore = await cookies();
   const refreshToken = cookieStore.get(refreshCookie)?.value;
-  if (refreshToken) await db.session.updateMany({ where: { refreshTokenHash: tokenHash(refreshToken), revokedAt: null }, data: { revokedAt: new Date() } });
+  if (refreshToken) {
+    try {
+      await db.session.updateMany({ where: { refreshTokenHash: tokenHash(refreshToken), revokedAt: null }, data: { revokedAt: new Date() } });
+    } catch (error) {
+      logServerError("revoke-session", error);
+    }
+  }
   cookieStore.delete(accessCookie);
   cookieStore.delete(refreshCookie);
 }
 
 export async function audit(action: string, entity: string, entityId?: string, metadata?: unknown, userId?: string) {
   const requestHeaders = await headers();
-  await db.auditLog.create({
-    data: {
-      action,
-      entity,
-      entityId,
-      metadata: metadata ? JSON.stringify(metadata) : null,
-      userId,
-      ipAddress: requestHeaders.get("x-forwarded-for")?.split(",")[0]?.trim()
-    }
-  });
+  try {
+    await db.auditLog.create({
+      data: {
+        action,
+        entity,
+        entityId,
+        metadata: metadata ? JSON.stringify(metadata) : null,
+        userId,
+        ipAddress: requestHeaders.get("x-forwarded-for")?.split(",")[0]?.trim()
+      }
+    });
+  } catch (error) {
+    logServerError("audit-log", error);
+  }
 }

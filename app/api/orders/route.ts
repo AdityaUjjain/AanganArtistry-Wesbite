@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { audit } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { logServerError, serviceUnavailable } from "@/lib/runtime";
 
 const orderSchema = z.object({
   customer: z.object({
@@ -25,33 +26,38 @@ const orderSchema = z.object({
 export async function POST(request: Request) {
   const input = orderSchema.safeParse(await request.json().catch(() => null));
   if (!input.success) return NextResponse.json({ error: "Please check the order details." }, { status: 400 });
-  const subtotal = input.data.lines.reduce((sum, line) => sum + line.product.price * line.quantity, 0);
-  const shipping = subtotal >= 999 ? 0 : 99;
-  const id = `AA-${Date.now().toString(36).toUpperCase()}-${randomBytes(2).toString("hex").toUpperCase()}`;
-  const customer = await db.customer.upsert({
-    where: { email: input.data.customer.email.toLowerCase() },
-    update: { name: input.data.customer.name, phone: input.data.customer.phone, address: input.data.customer.address },
-    create: { ...input.data.customer, email: input.data.customer.email.toLowerCase() }
-  });
-  const order = await db.order.create({
-    data: {
-      id,
-      customerId: customer.id,
-      subtotal,
-      shipping,
-      total: subtotal + shipping,
-      shippingAddress: input.data.customer.address,
-      items: {
-        create: input.data.lines.map((line) => ({
-          productId: line.product.id.startsWith("custom-") ? null : line.product.id,
-          productName: line.product.name,
-          variant: line.product.subtitle,
-          unitPrice: line.product.price,
-          quantity: line.quantity
-        }))
+  try {
+    const subtotal = input.data.lines.reduce((sum, line) => sum + line.product.price * line.quantity, 0);
+    const shipping = subtotal >= 999 ? 0 : 99;
+    const id = `AA-${Date.now().toString(36).toUpperCase()}-${randomBytes(2).toString("hex").toUpperCase()}`;
+    const customer = await db.customer.upsert({
+      where: { email: input.data.customer.email.toLowerCase() },
+      update: { name: input.data.customer.name, phone: input.data.customer.phone, address: input.data.customer.address },
+      create: { ...input.data.customer, email: input.data.customer.email.toLowerCase() }
+    });
+    const order = await db.order.create({
+      data: {
+        id,
+        customerId: customer.id,
+        subtotal,
+        shipping,
+        total: subtotal + shipping,
+        shippingAddress: input.data.customer.address,
+        items: {
+          create: input.data.lines.map((line) => ({
+            productId: line.product.id.startsWith("custom-") ? null : line.product.id,
+            productName: line.product.name,
+            variant: line.product.subtitle,
+            unitPrice: line.product.price,
+            quantity: line.quantity
+          }))
+        }
       }
-    }
-  });
-  await audit("ORDER_CREATED", "Order", order.id, { total: order.total });
-  return NextResponse.json({ data: { id: order.id } }, { status: 201 });
+    });
+    await audit("ORDER_CREATED", "Order", order.id, { total: order.total });
+    return NextResponse.json({ data: { id: order.id } }, { status: 201 });
+  } catch (error) {
+    logServerError("order-create", error);
+    return serviceUnavailable("Unable to submit the order right now.");
+  }
 }
