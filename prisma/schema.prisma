@@ -1,0 +1,225 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+  PRODUCT_MANAGER
+  CUSTOMER_SUPPORT
+  MARKETING_MANAGER
+}
+
+enum ProductStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  REFUNDED
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  role         Role     @default(ADMIN)
+  active       Boolean  @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  sessions     Session[]
+  auditLogs    AuditLog[]
+}
+
+model Session {
+  id               String   @id @default(cuid())
+  userId           String
+  refreshTokenHash String   @unique
+  userAgent        String?
+  ipAddress        String?
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  createdAt        DateTime @default(now())
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model Category {
+  id          String    @id @default(cuid())
+  name        String    @unique
+  slug        String    @unique
+  description String?
+  visible     Boolean   @default(true)
+  displayOrder Int      @default(0)
+  products    Product[]
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+model Collection {
+  id           String    @id @default(cuid())
+  name         String    @unique
+  slug         String    @unique
+  description  String?
+  featured     Boolean   @default(false)
+  visible      Boolean   @default(true)
+  displayOrder Int       @default(0)
+  products     Product[]
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+model Product {
+  id               String        @id @default(cuid())
+  name             String
+  slug             String        @unique
+  sku              String        @unique
+  barcode          String?
+  shortDescription String
+  description      String
+  price            Int
+  discountPrice    Int?
+  costPrice        Int?
+  fragrance        String
+  material         String
+  burnTime         String
+  weightGrams      Int?
+  dimensions       String?
+  ingredients      String?
+  stockQuantity    Int           @default(0)
+  reservedQuantity Int           @default(0)
+  minimumStock     Int           @default(5)
+  status           ProductStatus @default(DRAFT)
+  featured         Boolean       @default(false)
+  bestSeller       Boolean       @default(false)
+  trending         Boolean       @default(false)
+  limitedEdition   Boolean       @default(false)
+  newArrival       Boolean       @default(false)
+  metaTitle        String?
+  metaDescription  String?
+  tags             String        @default("")
+  searchKeywords   String        @default("")
+  shippingWeight   Int?
+  taxCategory      String?
+  displayOrder     Int           @default(0)
+  publishDate      DateTime?
+  imageUrl         String        @default("/assets/candles.png")
+  imageAlt         String
+  imagePosition    String        @default("50% 50%")
+  tone             String        @default("#F4A261")
+  categoryId       String?
+  collectionId     String?
+  deletedAt        DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  category         Category?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  collection       Collection?   @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+  inventoryLogs    InventoryLog[]
+
+  @@index([status, deletedAt, displayOrder])
+  @@index([categoryId])
+  @@index([collectionId])
+  @@index([stockQuantity])
+}
+
+model Customer {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String
+  phone     String
+  address   String?
+  disabled  Boolean  @default(false)
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  orders    Order[]
+
+  @@index([createdAt])
+}
+
+model Order {
+  id            String      @id
+  customerId    String
+  status        OrderStatus @default(PENDING)
+  subtotal      Int
+  shipping      Int         @default(0)
+  total         Int
+  paymentStatus String      @default("PENDING")
+  shippingAddress String
+  adminNotes    String?
+  customerNotes String?
+  trackingNumber String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  customer      Customer    @relation(fields: [customerId], references: [id])
+  items         OrderItem[]
+
+  @@index([status, createdAt])
+  @@index([customerId])
+}
+
+model OrderItem {
+  id          String @id @default(cuid())
+  orderId     String
+  productId   String?
+  productName String
+  variant     String?
+  unitPrice   Int
+  quantity    Int
+  order       Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+model InventoryLog {
+  id        String   @id @default(cuid())
+  productId String
+  change    Int
+  reason    String
+  note      String?
+  createdAt DateTime @default(now())
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId, createdAt])
+}
+
+model SiteContent {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  value       String
+  draftValue  String?
+  publishedAt DateTime?
+  updatedAt   DateTime @updatedAt
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  action    String
+  entity    String
+  entityId  String?
+  metadata  String?
+  ipAddress String?
+  createdAt DateTime @default(now())
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([entity, entityId])
+  @@index([userId])
+}
