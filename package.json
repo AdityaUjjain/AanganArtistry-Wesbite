@@ -11,8 +11,10 @@
     "type-check": "tsc --noEmit",
     "test": "node --test tests/store.test.mjs",
     "check": "npm run typecheck && npm run lint && npm test && npm run build",
+    "postinstall": "prisma generate",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio"
   },
@@ -23,6 +25,7 @@
     "@fontsource/cormorant-garamond": "^5.2.11",
     "@prisma/client": "^6.19.3",
     "bcryptjs": "^3.0.3",
+    "dotenv": "^17.4.2",
     "jose": "^6.2.3",
     "lucide-react": "latest",
     "next": "latest",
@@ -40,8 +43,5 @@
     "eslint-config-next": "latest",
     "prisma": "^6.19.3",
     "typescript": "latest"
-  },
-  "prisma": {
-    "seed": "node prisma/seed.mjs"
   }
 }

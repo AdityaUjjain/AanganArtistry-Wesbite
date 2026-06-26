@@ -5,6 +5,7 @@ import { ProductCard } from "@/components/product-card";
 import { getStoreProducts } from "@/lib/products";
 
 export const metadata = { title: "Premium handcrafted candles" };
+export const dynamic = "force-dynamic";
 
 export default async function ShopPage() {
   const products = await getStoreProducts();

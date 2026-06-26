@@ -4,6 +4,8 @@ import { Clock3, Flame, Gift, Heart, Leaf, Palette, ShieldCheck, Sparkles, Star 
 import { ProductCard } from "@/components/product-card";
 import { getStoreProducts } from "@/lib/products";
 
+export const dynamic = "force-dynamic";
+
 export default async function Home() {
   const products = await getStoreProducts();
   return (
