@@ -7,13 +7,21 @@ import { attachLocalRazorpayOrder, saveLocalOrder } from "@/lib/local-order-stor
 import { createRazorpayOrder, RAZORPAY_KEY_ID } from "@/lib/razorpay";
 import { logServerError } from "@/lib/runtime";
 
+const customerSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  email: z.email(),
+  deliveryScope: z.enum(["National", "International"]),
+  country: z.string().trim().min(2).max(80),
+  state: z.string().trim().min(2).max(80),
+  address: z.string().trim().min(10).max(240),
+  postalCode: z.string().trim().min(3).max(12).regex(/^[A-Za-z0-9 -]+$/),
+  phonePrefix: z.string().trim().regex(/^\+[0-9]{1,4}$/),
+  phoneNumber: z.string().trim().regex(/^[0-9 ()-]{6,16}$/),
+  phone: z.string().regex(/^\+[0-9]{7,18}$/)
+});
+
 const orderSchema = z.object({
-  customer: z.object({
-    name: z.string().trim().min(2).max(80),
-    email: z.email(),
-    phone: z.string().regex(/^[0-9+() -]{8,20}$/),
-    address: z.string().trim().min(10).max(240)
-  }),
+  customer: customerSchema,
   lines: z.array(z.object({
     product: z.object({
       id: z.string().min(1).max(120),
@@ -25,6 +33,26 @@ const orderSchema = z.object({
   })).min(1).max(30)
 });
 
+function getShippingAddress(customer: z.infer<typeof customerSchema>) {
+  return [
+    customer.address,
+    `${customer.state}, ${customer.country} ${customer.postalCode}`,
+    `Phone: ${customer.phone}`
+  ].join("\n");
+}
+
+function getDeliveryMetadata(customer: z.infer<typeof customerSchema>) {
+  return {
+    deliveryScope: customer.deliveryScope,
+    country: customer.country,
+    state: customer.state,
+    postalCode: customer.postalCode,
+    phonePrefix: customer.phonePrefix,
+    phoneNumber: customer.phoneNumber,
+    phone: customer.phone
+  };
+}
+
 export async function POST(request: Request) {
   const input = orderSchema.safeParse(await request.json().catch(() => null));
   if (!input.success) return NextResponse.json({ error: "Please check the order details." }, { status: 400 });
@@ -33,13 +61,16 @@ export async function POST(request: Request) {
   const shipping = subtotal >= 999 ? 0 : 99;
   const total = subtotal + shipping;
   const id = `AA-${Date.now().toString(36).toUpperCase()}-${randomBytes(2).toString("hex").toUpperCase()}`;
+  const email = input.data.customer.email.toLowerCase();
+  const shippingAddress = getShippingAddress(input.data.customer);
+  const deliveryMetadata = getDeliveryMetadata(input.data.customer);
   let savedInDatabase = false;
 
   try {
     const customer = await db.customer.upsert({
-      where: { email: input.data.customer.email.toLowerCase() },
-      update: { name: input.data.customer.name, phone: input.data.customer.phone, address: input.data.customer.address },
-      create: { ...input.data.customer, email: input.data.customer.email.toLowerCase() }
+      where: { email },
+      update: { name: input.data.customer.name, phone: input.data.customer.phone, address: shippingAddress },
+      create: { email, name: input.data.customer.name, phone: input.data.customer.phone, address: shippingAddress }
     });
     await db.order.create({
       data: {
@@ -48,7 +79,8 @@ export async function POST(request: Request) {
         subtotal,
         shipping,
         total,
-        shippingAddress: input.data.customer.address,
+        shippingAddress,
+        customerNotes: JSON.stringify(deliveryMetadata),
         items: {
           create: input.data.lines.map((line) => ({
             productId: line.product.id.startsWith("custom-") ? null : line.product.id,
@@ -65,23 +97,36 @@ export async function POST(request: Request) {
     logServerError("order-db-fallback", error);
     await saveLocalOrder({
       id,
-      customer: { ...input.data.customer, email: input.data.customer.email.toLowerCase() },
+      customer: { ...input.data.customer, email },
       lines: input.data.lines,
       subtotal,
       shipping,
       total,
       status: "PENDING",
       paymentStatus: "PENDING",
-      shippingAddress: input.data.customer.address
+      shippingAddress
     });
   }
 
   try {
-    const razorpayOrder = await createRazorpayOrder({ amount: total * 100, receipt: id });
+    const razorpayOrder = await createRazorpayOrder({
+      amount: total * 100,
+      receipt: id,
+      notes: {
+        order_id: id,
+        name: input.data.customer.name,
+        phone: input.data.customer.phone,
+        delivery: input.data.customer.deliveryScope,
+        country: input.data.customer.country,
+        state: input.data.customer.state,
+        postal_code: input.data.customer.postalCode,
+        address: input.data.customer.address.slice(0, 240)
+      }
+    });
 
     if (savedInDatabase) {
       await db.order.update({ where: { id }, data: { razorpayOrderId: razorpayOrder.id } });
-      await audit("ORDER_CREATED", "Order", id, { total, razorpayOrderId: razorpayOrder.id }).catch((error) => {
+      await audit("ORDER_CREATED", "Order", id, { total, razorpayOrderId: razorpayOrder.id, delivery: deliveryMetadata }).catch((error) => {
         logServerError("order-audit", error);
       });
     } else {

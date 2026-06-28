@@ -14,7 +14,7 @@ type RazorpayOrderResponse = {
   status: string;
 };
 
-export async function createRazorpayOrder(input: { amount: number; currency?: string; receipt: string }) {
+export async function createRazorpayOrder(input: { amount: number; currency?: string; receipt: string; notes?: Record<string, string> }) {
   const response = await fetch("https://api.razorpay.com/v1/orders", {
     method: "POST",
     headers: {
@@ -25,7 +25,8 @@ export async function createRazorpayOrder(input: { amount: number; currency?: st
       amount: input.amount,
       currency: input.currency ?? "INR",
       receipt: input.receipt,
-      payment_capture: 1
+      payment_capture: 1,
+      notes: input.notes
     })
   }).catch((error) => {
     throw new Error(`Razorpay could not be reached: ${error instanceof Error ? error.message : "network request failed"}`);

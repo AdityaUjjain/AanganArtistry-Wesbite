@@ -16,6 +16,12 @@ export type LocalOrder = {
   customer: {
     name: string;
     email: string;
+    deliveryScope: "National" | "International";
+    country: string;
+    state: string;
+    postalCode: string;
+    phonePrefix: string;
+    phoneNumber: string;
     phone: string;
     address: string;
   };

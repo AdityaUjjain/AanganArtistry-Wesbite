@@ -1,18 +1,66 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, LockKeyhole } from "lucide-react";
-import { useState } from "react";
+import { ArrowLeft, ArrowRight, Globe2, LockKeyhole, Mail, MapPin, Phone, UserRound } from "lucide-react";
+import { useMemo, useState } from "react";
 import { z } from "zod";
 import { formatCurrency } from "@/lib/data";
 import { useStore } from "@/lib/store";
 
+const countryStateOptions: Record<string, string[]> = {
+  India: [
+    "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh", "Delhi", "Goa", "Gujarat",
+    "Haryana", "Himachal Pradesh", "Jammu and Kashmir", "Jharkhand", "Karnataka", "Kerala", "Ladakh",
+    "Madhya Pradesh", "Maharashtra", "Manipur", "Meghalaya", "Mizoram", "Nagaland", "Odisha", "Punjab",
+    "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana", "Tripura", "Uttar Pradesh", "Uttarakhand", "West Bengal"
+  ],
+  "United States": [
+    "Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado", "Connecticut", "Delaware",
+    "Florida", "Georgia", "Hawaii", "Idaho", "Illinois", "Indiana", "Iowa", "Kansas", "Kentucky",
+    "Louisiana", "Maine", "Maryland", "Massachusetts", "Michigan", "Minnesota", "Mississippi",
+    "Missouri", "Montana", "Nebraska", "Nevada", "New Hampshire", "New Jersey", "New Mexico",
+    "New York", "North Carolina", "North Dakota", "Ohio", "Oklahoma", "Oregon", "Pennsylvania",
+    "Rhode Island", "South Carolina", "South Dakota", "Tennessee", "Texas", "Utah", "Vermont",
+    "Virginia", "Washington", "West Virginia", "Wisconsin", "Wyoming"
+  ],
+  Canada: ["Alberta", "British Columbia", "Manitoba", "New Brunswick", "Newfoundland and Labrador", "Nova Scotia", "Ontario", "Prince Edward Island", "Quebec", "Saskatchewan"],
+  Pakistan: ["Azad Jammu and Kashmir", "Balochistan", "Gilgit-Baltistan", "Islamabad Capital Territory", "Khyber Pakhtunkhwa", "Punjab", "Sindh"],
+  "United Kingdom": ["England", "Northern Ireland", "Scotland", "Wales"],
+  Australia: ["Australian Capital Territory", "New South Wales", "Northern Territory", "Queensland", "South Australia", "Tasmania", "Victoria", "Western Australia"],
+  "United Arab Emirates": ["Abu Dhabi", "Ajman", "Dubai", "Fujairah", "Ras Al Khaimah", "Sharjah", "Umm Al Quwain"],
+  Nepal: ["Bagmati", "Gandaki", "Karnali", "Koshi", "Lumbini", "Madhesh", "Sudurpashchim"],
+  Singapore: ["Central", "East", "North", "North-East", "West"]
+};
+
+const countries = Object.keys(countryStateOptions);
+
+const phonePrefixes = [
+  { code: "+91", label: "India" },
+  { code: "+92", label: "Pakistan" },
+  { code: "+1", label: "US/Canada" },
+  { code: "+44", label: "UK" },
+  { code: "+61", label: "Australia" },
+  { code: "+971", label: "UAE" },
+  { code: "+977", label: "Nepal" },
+  { code: "+65", label: "Singapore" }
+];
+
 const checkoutSchema = z.object({
   name: z.string().trim().min(2).max(80),
   email: z.email(),
-  phone: z.string().regex(/^[0-9+() -]{8,20}$/),
-  address: z.string().trim().min(10).max(240)
-});
+  deliveryScope: z.enum(["National", "International"]),
+  country: z.string().trim().min(2).max(80),
+  state: z.string().trim().min(2).max(80),
+  address: z.string().trim().min(10).max(240),
+  postalCode: z.string().trim().min(3).max(12).regex(/^[A-Za-z0-9 -]+$/),
+  phonePrefix: z.string().trim().regex(/^\+[0-9]{1,4}$/),
+  phoneNumber: z.string().trim().regex(/^[0-9 ()-]{6,16}$/)
+}).transform((data) => ({
+  ...data,
+  phone: `${data.phonePrefix}${data.phoneNumber.replace(/[^\d]/g, "")}`
+}));
+
+type CheckoutCustomer = z.infer<typeof checkoutSchema>;
 
 type RazorpayPaymentResponse = {
   razorpay_order_id: string;
@@ -40,9 +88,7 @@ type RazorpayOptions = {
     email: string;
     contact: string;
   };
-  notes: {
-    order_id: string;
-  };
+  notes: Record<string, string>;
   theme: {
     color: string;
   };
@@ -78,13 +124,34 @@ function loadRazorpayCheckout() {
   });
 }
 
+function getRazorpayNotes(orderId: string, customer: CheckoutCustomer) {
+  return {
+    order_id: orderId,
+    name: customer.name,
+    phone: customer.phone,
+    delivery: customer.deliveryScope,
+    country: customer.country,
+    state: customer.state,
+    postal_code: customer.postalCode,
+    address: customer.address.slice(0, 240)
+  };
+}
+
 export function CheckoutClient() {
   const lines = useStore((state) => state.lines);
   const clear = useStore((state) => state.clear);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [deliveryScope, setDeliveryScope] = useState<"National" | "International">("National");
+  const [country, setCountry] = useState("India");
+  const states = useMemo(() => countryStateOptions[country] ?? [], [country]);
   const subtotal = lines.reduce((sum, line) => sum + line.product.price * line.quantity, 0);
   const shipping = subtotal >= 999 || subtotal === 0 ? 0 : 99;
+
+  function updateDeliveryScope(value: "National" | "International") {
+    setDeliveryScope(value);
+    setCountry(value === "National" ? "India" : "United States");
+  }
 
   async function markPaymentFailed(orderId: string, message: string) {
     await fetch("/api/payments/failed", {
@@ -143,11 +210,9 @@ export function CheckoutClient() {
         email: result.data.email,
         contact: result.data.phone
       },
-      notes: {
-        order_id: order.id
-      },
+      notes: getRazorpayNotes(order.id, result.data),
       theme: {
-        color: "#D96B2B"
+        color: "#B95332"
       },
       handler: async (payment) => {
         const verifyResponse = await fetch("/api/payments/verify", {
@@ -190,16 +255,47 @@ export function CheckoutClient() {
   return (
     <section className="checkout-page section-shell">
       <Link className="text-link" href="/shop"><ArrowLeft /> Continue shopping</Link>
-      <div className="checkout-layout">
-        <div><p className="kicker"><span /> Secure checkout</p><h1>Where should we<br /><em>send the warmth?</em></h1>
-          <form className="modern-form" onSubmit={submit}>
-            <div className="form-section"><span>01</span><div><h2>Your details</h2><p>We&apos;ll use these for delivery and payment confirmation.</p></div></div>
-            <div className="form-grid"><label>Full name<input name="name" autoComplete="name" required /></label><label>Email address<input name="email" type="email" autoComplete="email" required /></label><label>Phone number<input name="phone" type="tel" autoComplete="tel" required /></label><label className="full">Delivery address<textarea name="address" autoComplete="street-address" rows={4} required /></label></div>
+      <div className="checkout-layout checkout-layout--polished">
+        <div className="checkout-main">
+          <p className="kicker"><span /> Secure checkout</p>
+          <h1>Where should we<br /><em>send the warmth?</em></h1>
+          <form className="modern-form checkout-form" onSubmit={submit}>
+            <div className="form-section"><span>01</span><div><h2>Contact details</h2><p>Used for Razorpay confirmation and delivery updates.</p></div></div>
+            <div className="form-grid checkout-form-grid">
+              <label><span><UserRound /> Name</span><input name="name" autoComplete="name" required /></label>
+              <label><span><Mail /> Email address</span><input name="email" type="email" autoComplete="email" required /></label>
+              <label className="phone-field"><span><Phone /> Phone number</span><div><select name="phonePrefix" defaultValue="+91" aria-label="Phone country code">{phonePrefixes.map((prefix) => <option key={prefix.code} value={prefix.code}>{prefix.code} {prefix.label}</option>)}</select><input name="phoneNumber" type="tel" inputMode="tel" autoComplete="tel-national" required /></div></label>
+            </div>
+
+            <div className="form-section"><span>02</span><div><h2>Delivery address</h2><p>Choose national for India, or international for other destinations.</p></div></div>
+            <div className="scope-toggle" role="radiogroup" aria-label="Delivery scope">
+              {(["National", "International"] as const).map((scope) => (
+                <label key={scope} className={deliveryScope === scope ? "active" : ""}>
+                  <input type="radio" name="deliveryScope" value={scope} checked={deliveryScope === scope} onChange={() => updateDeliveryScope(scope)} />
+                  <Globe2 /> {scope}
+                </label>
+              ))}
+            </div>
+            <input type="hidden" name="country" value={deliveryScope === "National" ? "India" : country} />
+            <div className="form-grid checkout-form-grid">
+              {deliveryScope === "International" && (
+                <label><span><Globe2 /> Country</span><select value={country} onChange={(event) => setCountry(event.target.value)}>{countries.filter((item) => item !== "India").map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
+              )}
+              <label><span><MapPin /> State</span><select name="state" required>{states.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
+              <label><span>Pin-code / Zip</span><input name="postalCode" autoComplete="postal-code" required /></label>
+              <label className="full"><span>Address</span><textarea name="address" autoComplete="street-address" rows={4} required /></label>
+            </div>
+
             {error && <p className="form-error" role="alert">{error}</p>}
-            <button className="button button--dark button--full" type="submit" disabled={submitting}>{submitting ? "Opening secure payment..." : "Pay securely"} <ArrowRight /></button><small className="secure-note"><LockKeyhole /> Secure test payment powered by Razorpay. Your order is confirmed only after signature verification.</small>
+            <button className="button button--dark button--full" type="submit" disabled={submitting}>{submitting ? "Opening secure payment..." : "Pay securely"} <ArrowRight /></button>
+            <small className="secure-note"><LockKeyhole /> Secure payment powered by Razorpay. Your order is confirmed only after signature verification.</small>
           </form>
         </div>
-        <aside className="checkout-summary"><p className="kicker">Your selection</p>{lines.map(({ product, quantity }) => <article key={product.id}><div className="summary-swatch" style={{ background: product.tone }} /><div><h3>{product.name}</h3><p>{product.subtitle} - Qty {quantity}</p></div><strong>{formatCurrency(product.price * quantity)}</strong></article>)}<dl><div><dt>Subtotal</dt><dd>{formatCurrency(subtotal)}</dd></div><div><dt>Delivery</dt><dd>{shipping ? formatCurrency(shipping) : "Complimentary"}</dd></div><div className="summary-total"><dt>Total</dt><dd>{formatCurrency(subtotal + shipping)}</dd></div></dl></aside>
+        <aside className="checkout-summary checkout-summary--polished">
+          <p className="kicker">Your selection</p>
+          {lines.map(({ product, quantity }) => <article key={product.id}><div className="summary-swatch" style={{ background: product.tone }} /><div><h3>{product.name}</h3><p>{product.subtitle} - Qty {quantity}</p></div><strong>{formatCurrency(product.price * quantity)}</strong></article>)}
+          <dl><div><dt>Subtotal</dt><dd>{formatCurrency(subtotal)}</dd></div><div><dt>Delivery</dt><dd>{shipping ? formatCurrency(shipping) : "Complimentary"}</dd></div><div className="summary-total"><dt>Total</dt><dd>{formatCurrency(subtotal + shipping)}</dd></div></dl>
+        </aside>
       </div>
     </section>
   );
