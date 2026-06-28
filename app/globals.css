@@ -485,6 +485,7 @@ h1, h2, h3, h4 { font-family: var(--display); letter-spacing: -.02em; }
 .custom-fields { padding: 1rem; }
 .custom-fields label { display: grid; color: var(--dark-text); font-size: .78rem; font-weight: 700; }
 .custom-fields .btn { width: 100%; }
+.custom-fields .btn + .btn { margin-top: .85rem; }
 .builder-nav { display: flex; justify-content: space-between; padding: 1.5rem 2.5rem; border-top: 1px solid #eee; }
 .builder-price { padding: 1.2rem; color: var(--dark-text); background: var(--cream); text-align: center; }
 .builder-price strong { color: var(--primary-orange); font-size: 1.4rem; }
