@@ -35,7 +35,7 @@ export function AdminLogin() {
         <label>Email address<input name="email" type="email" autoComplete="username" required /></label>
         <label>Password<input name="password" type="password" autoComplete="current-password" minLength={8} required /></label>
         {error && <p className="form-error" role="alert">{error}</p>}
-        <button className="btn btn-primary" disabled={loading} type="submit">{loading ? "Signing in…" : <>Sign in <ArrowRight /></>}</button>
+        <button className="btn btn-primary" disabled={loading} type="submit">{loading ? "Signing in..." : <>Sign in <ArrowRight /></>}</button>
         <small><LockKeyhole /> Protected with secure HTTP-only sessions</small>
       </form>
     </main>
