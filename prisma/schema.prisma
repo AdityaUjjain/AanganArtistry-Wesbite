@@ -23,12 +23,15 @@ enum ProductStatus {
 
 enum OrderStatus {
   PENDING
+  INVENTORY_RESERVED
   CONFIRMED
   PROCESSING
   SHIPPED
   DELIVERED
   CANCELLED
   REFUNDED
+  PAYMENT_FAILED
+  EXPIRED
 }
 
 model User {
@@ -163,6 +166,9 @@ model Order {
   razorpayOrderId String?
   razorpayPaymentId String?
   razorpaySignature String?
+  checkoutIdempotencyKey String @unique
+  reservationReleasedAt DateTime?
+  inventoryCommittedAt DateTime?
   shippingAddress String
   adminNotes    String?
   customerNotes String?
@@ -175,6 +181,7 @@ model Order {
   @@index([status, createdAt])
   @@index([customerId])
   @@index([razorpayOrderId])
+  @@index([paymentStatus, createdAt])
 }
 
 model OrderItem {
@@ -201,6 +208,19 @@ model InventoryLog {
   product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
 
   @@index([productId, createdAt])
+}
+
+model WebhookEvent {
+  id          String   @id
+  eventType   String
+  payloadHash String
+  status      String   @default("PROCESSING")
+  attempts    Int      @default(1)
+  error       String?
+  receivedAt  DateTime @default(now())
+  processedAt DateTime?
+
+  @@index([status, receivedAt])
 }
 
 model SiteContent {

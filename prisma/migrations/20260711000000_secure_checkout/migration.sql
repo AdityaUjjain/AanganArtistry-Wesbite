@@ -1,0 +1,12 @@
+ALTER TYPE "OrderStatus" ADD VALUE IF NOT EXISTS 'INVENTORY_RESERVED';
+ALTER TYPE "OrderStatus" ADD VALUE IF NOT EXISTS 'PAYMENT_FAILED';
+ALTER TYPE "OrderStatus" ADD VALUE IF NOT EXISTS 'EXPIRED';
+ALTER TABLE "Order" ADD COLUMN "checkoutIdempotencyKey" TEXT;
+ALTER TABLE "Order" ADD COLUMN "reservationReleasedAt" TIMESTAMP(3);
+ALTER TABLE "Order" ADD COLUMN "inventoryCommittedAt" TIMESTAMP(3);
+UPDATE "Order" SET "checkoutIdempotencyKey" = 'legacy-' || "id" WHERE "checkoutIdempotencyKey" IS NULL;
+ALTER TABLE "Order" ALTER COLUMN "checkoutIdempotencyKey" SET NOT NULL;
+CREATE UNIQUE INDEX "Order_checkoutIdempotencyKey_key" ON "Order"("checkoutIdempotencyKey");
+CREATE INDEX "Order_paymentStatus_createdAt_idx" ON "Order"("paymentStatus", "createdAt");
+CREATE TABLE "WebhookEvent" ("id" TEXT NOT NULL, "eventType" TEXT NOT NULL, "payloadHash" TEXT NOT NULL, "status" TEXT NOT NULL DEFAULT 'PROCESSING', "attempts" INTEGER NOT NULL DEFAULT 1, "error" TEXT, "receivedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, "processedAt" TIMESTAMP(3), CONSTRAINT "WebhookEvent_pkey" PRIMARY KEY ("id"));
+CREATE INDEX "WebhookEvent_status_receivedAt_idx" ON "WebhookEvent"("status", "receivedAt");

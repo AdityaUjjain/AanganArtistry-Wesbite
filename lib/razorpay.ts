@@ -1,7 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-export const RAZORPAY_KEY_ID = "rzp_test_T6IpEQ7Ih1AraC";
-export const RAZORPAY_SECRET = "MozUFHdF2d877da6wGCZ1KEX";
+import { env } from "@/lib/env";
 
 type RazorpayOrderResponse = {
   id: string;
@@ -18,7 +17,7 @@ export async function createRazorpayOrder(input: { amount: number; currency?: st
   const response = await fetch("https://api.razorpay.com/v1/orders", {
     method: "POST",
     headers: {
-      Authorization: `Basic ${Buffer.from(`${RAZORPAY_KEY_ID}:${RAZORPAY_SECRET}`).toString("base64")}`,
+      Authorization: `Basic ${Buffer.from(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`).toString("base64")}`,
       "Content-Type": "application/json"
     },
     body: JSON.stringify({
@@ -45,11 +44,18 @@ export function verifyRazorpaySignature(input: {
   razorpayPaymentId: string;
   razorpaySignature: string;
 }) {
-  const expected = createHmac("sha256", RAZORPAY_SECRET)
+  const expected = createHmac("sha256", env.RAZORPAY_KEY_SECRET)
     .update(`${input.razorpayOrderId}|${input.razorpayPaymentId}`)
     .digest("hex");
 
   const received = Buffer.from(input.razorpaySignature, "hex");
+  const computed = Buffer.from(expected, "hex");
+  return received.length === computed.length && timingSafeEqual(received, computed);
+}
+
+export function verifyRazorpayWebhook(rawBody: string, signature: string) {
+  const expected = createHmac("sha256", env.RAZORPAY_WEBHOOK_SECRET).update(rawBody).digest("hex");
+  const received = Buffer.from(signature, "hex");
   const computed = Buffer.from(expected, "hex");
   return received.length === computed.length && timingSafeEqual(received, computed);
 }

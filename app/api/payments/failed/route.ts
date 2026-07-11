@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { markLocalOrderFailed } from "@/lib/local-order-store";
 import { logServerError, serviceUnavailable } from "@/lib/runtime";
 
 const failedPaymentSchema = z.object({
@@ -14,18 +13,8 @@ export async function POST(request: Request) {
   if (!input.success) return NextResponse.json({ error: "Invalid order details." }, { status: 400 });
 
   try {
-    try {
-      await db.order.update({
-        where: { id: input.data.orderId },
-        data: {
-          paymentStatus: "FAILED",
-          customerNotes: input.data.error ? `Payment failed: ${input.data.error}` : undefined
-        }
-      });
-    } catch (error) {
-      logServerError("payment-failed-db-fallback", error);
-      await markLocalOrderFailed(input.data.orderId, input.data.error);
-    }
+    // A browser-reported failure is informational only. Razorpay webhooks are authoritative.
+    await db.auditLog.create({ data: { action: "PAYMENT_FAILURE_REPORTED", entity: "Order", entityId: input.data.orderId, metadata: input.data.error ? JSON.stringify({ message: input.data.error }) : null } });
     return NextResponse.json({ data: { orderId: input.data.orderId } });
   } catch (error) {
     logServerError("payment-failed", error);

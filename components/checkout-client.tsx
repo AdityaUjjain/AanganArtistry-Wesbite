@@ -142,6 +142,7 @@ export function CheckoutClient() {
   const clear = useStore((state) => state.clear);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [deliveryScope, setDeliveryScope] = useState<"National" | "International">("National");
   const [country, setCountry] = useState("India");
   const states = useMemo(() => countryStateOptions[country] ?? [], [country]);
@@ -188,7 +189,11 @@ export function CheckoutClient() {
     const response = await fetch("/api/orders", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ customer: result.data, lines })
+      body: JSON.stringify({
+        shippingAddress: result.data,
+        items: lines.map((line) => ({ productId: line.product.id, quantity: line.quantity })),
+        checkoutIdempotencyKey: idempotencyKey
+      })
     });
     const payload = await response.json();
     if (!response.ok) {

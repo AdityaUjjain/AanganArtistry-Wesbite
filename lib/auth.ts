@@ -3,6 +3,7 @@ import { cookies, headers } from "next/headers";
 import { SignJWT, jwtVerify } from "jose";
 import { db } from "@/lib/db";
 import { logServerError } from "@/lib/runtime";
+import { env } from "@/lib/env";
 
 const accessCookie = "aangan_access";
 const refreshCookie = "aangan_refresh";
@@ -15,13 +16,7 @@ function tokenHash(value: string) {
 }
 
 function getAuthSecret() {
-  const secret = encoder.encode(process.env.AUTH_SECRET || "");
-  if (secret.length < 32) {
-    throw new Error(
-      "AUTH_SECRET must be set to at least 32 characters before authentication can create or verify sessions."
-    );
-  }
-  return secret;
+  return encoder.encode(env.JWT_ACCESS_SECRET);
 }
 
 export async function createSession(user: AuthUser) {

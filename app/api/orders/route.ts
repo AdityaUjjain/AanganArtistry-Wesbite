@@ -1,151 +1,81 @@
 import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { audit } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { attachLocalRazorpayOrder, saveLocalOrder } from "@/lib/local-order-store";
-import { createRazorpayOrder, RAZORPAY_KEY_ID } from "@/lib/razorpay";
-import { logServerError } from "@/lib/runtime";
+import { env } from "@/lib/env";
+import { createRazorpayOrder } from "@/lib/razorpay";
+import { logServerError, serviceUnavailable } from "@/lib/runtime";
 
-const customerSchema = z.object({
-  name: z.string().trim().min(2).max(80),
-  email: z.email(),
-  deliveryScope: z.enum(["National", "International"]),
-  country: z.string().trim().min(2).max(80),
-  state: z.string().trim().min(2).max(80),
-  address: z.string().trim().min(10).max(240),
-  postalCode: z.string().trim().min(3).max(12).regex(/^[A-Za-z0-9 -]+$/),
-  phonePrefix: z.string().trim().regex(/^\+[0-9]{1,4}$/),
-  phoneNumber: z.string().trim().regex(/^[0-9 ()-]{6,16}$/),
-  phone: z.string().regex(/^\+[0-9]{7,18}$/)
+const addressSchema = z.object({
+  name: z.string().trim().min(2).max(80), email: z.email(), deliveryScope: z.enum(["National", "International"]),
+  country: z.string().trim().min(2).max(80), state: z.string().trim().min(2).max(80),
+  address: z.string().trim().min(10).max(240), postalCode: z.string().trim().min(3).max(12),
+  phonePrefix: z.string(), phoneNumber: z.string(), phone: z.string().regex(/^\+[0-9]{7,18}$/)
+});
+const checkoutSchema = z.object({
+  items: z.array(z.object({ productId: z.string().min(1), quantity: z.number().int().min(1).max(10) })).min(1).max(30),
+  shippingAddress: addressSchema,
+  checkoutIdempotencyKey: z.uuid()
 });
 
-const orderSchema = z.object({
-  customer: customerSchema,
-  lines: z.array(z.object({
-    product: z.object({
-      id: z.string().min(1).max(120),
-      name: z.string().min(1).max(120),
-      subtitle: z.string().max(200),
-      price: z.number().int().min(0).max(10_000_000)
-    }),
-    quantity: z.number().int().min(1).max(10)
-  })).min(1).max(30)
-});
-
-function getShippingAddress(customer: z.infer<typeof customerSchema>) {
-  return [
-    customer.address,
-    `${customer.state}, ${customer.country} ${customer.postalCode}`,
-    `Phone: ${customer.phone}`
-  ].join("\n");
-}
-
-function getDeliveryMetadata(customer: z.infer<typeof customerSchema>) {
-  return {
-    deliveryScope: customer.deliveryScope,
-    country: customer.country,
-    state: customer.state,
-    postalCode: customer.postalCode,
-    phonePrefix: customer.phonePrefix,
-    phoneNumber: customer.phoneNumber,
-    phone: customer.phone
-  };
+async function releaseReservation(orderId: string) {
+  await db.$transaction(async (tx) => {
+    const order = await tx.order.findUnique({ where: { id: orderId }, include: { items: true } });
+    if (!order || order.reservationReleasedAt || order.inventoryCommittedAt) return;
+    for (const item of order.items) if (item.productId) {
+      await tx.product.update({ where: { id: item.productId }, data: { reservedQuantity: { decrement: item.quantity } } });
+      await tx.inventoryLog.create({ data: { productId: item.productId, change: 0, reason: "RESERVATION_RELEASED", note: order.id } });
+    }
+    await tx.order.update({ where: { id: order.id }, data: { reservationReleasedAt: new Date(), status: "PAYMENT_FAILED" } });
+  });
 }
 
 export async function POST(request: Request) {
-  const input = orderSchema.safeParse(await request.json().catch(() => null));
-  if (!input.success) return NextResponse.json({ error: "Please check the order details." }, { status: 400 });
+  const input = checkoutSchema.safeParse(await request.json().catch(() => null));
+  if (!input.success) return NextResponse.json({ error: "Please check the checkout details." }, { status: 400 });
+  const existing = await db.order.findUnique({ where: { checkoutIdempotencyKey: input.data.checkoutIdempotencyKey } }).catch(() => null);
+  if (existing?.razorpayOrderId) return NextResponse.json({ data: { id: existing.id, amount: existing.total, currency: "INR", keyId: env.RAZORPAY_KEY_ID, razorpayOrderId: existing.razorpayOrderId } });
 
-  const subtotal = input.data.lines.reduce((sum, line) => sum + line.product.price * line.quantity, 0);
-  const shipping = subtotal >= 999 ? 0 : 99;
-  const total = subtotal + shipping;
   const id = `AA-${Date.now().toString(36).toUpperCase()}-${randomBytes(2).toString("hex").toUpperCase()}`;
-  const email = input.data.customer.email.toLowerCase();
-  const shippingAddress = getShippingAddress(input.data.customer);
-  const deliveryMetadata = getDeliveryMetadata(input.data.customer);
-  let savedInDatabase = false;
-
   try {
-    const customer = await db.customer.upsert({
-      where: { email },
-      update: { name: input.data.customer.name, phone: input.data.customer.phone, address: shippingAddress },
-      create: { email, name: input.data.customer.name, phone: input.data.customer.phone, address: shippingAddress }
-    });
-    await db.order.create({
-      data: {
-        id,
-        customerId: customer.id,
-        subtotal,
-        shipping,
-        total,
-        shippingAddress,
-        customerNotes: JSON.stringify(deliveryMetadata),
-        items: {
-          create: input.data.lines.map((line) => ({
-            productId: line.product.id.startsWith("custom-") ? null : line.product.id,
-            productName: line.product.name,
-            variant: line.product.subtitle,
-            unitPrice: line.product.price,
-            quantity: line.quantity
-          }))
-        }
+    const order = await db.$transaction(async (tx) => {
+      const ids = [...new Set(input.data.items.map((item) => item.productId))];
+      const products = await tx.product.findMany({ where: { id: { in: ids }, status: "ACTIVE", deletedAt: null } });
+      if (products.length !== ids.length) throw new Error("PRODUCT_UNAVAILABLE");
+      const byId = new Map(products.map((product) => [product.id, product]));
+      let subtotal = 0;
+      for (const item of input.data.items) {
+        const product = byId.get(item.productId)!;
+        const reserved = await tx.product.updateMany({
+          where: { id: product.id, stockQuantity: { gte: product.reservedQuantity + item.quantity }, reservedQuantity: product.reservedQuantity },
+          data: { reservedQuantity: { increment: item.quantity } }
+        });
+        if (reserved.count !== 1) throw new Error("OUT_OF_STOCK");
+        subtotal += (product.discountPrice ?? product.price) * item.quantity;
       }
-    });
-    savedInDatabase = true;
-  } catch (error) {
-    logServerError("order-db-fallback", error);
-    await saveLocalOrder({
-      id,
-      customer: { ...input.data.customer, email },
-      lines: input.data.lines,
-      subtotal,
-      shipping,
-      total,
-      status: "PENDING",
-      paymentStatus: "PENDING",
-      shippingAddress
-    });
-  }
+      const shipping = subtotal >= 999 ? 0 : 99;
+      const address = input.data.shippingAddress;
+      const customer = await tx.customer.upsert({ where: { email: address.email.toLowerCase() }, update: { name: address.name, phone: address.phone }, create: { email: address.email.toLowerCase(), name: address.name, phone: address.phone } });
+      return tx.order.create({ data: {
+        id, customerId: customer.id, status: "INVENTORY_RESERVED", subtotal, shipping, total: subtotal + shipping,
+        checkoutIdempotencyKey: input.data.checkoutIdempotencyKey,
+        shippingAddress: `${address.address}\n${address.state}, ${address.country} ${address.postalCode}\nPhone: ${address.phone}`,
+        items: { create: input.data.items.map((item) => { const product = byId.get(item.productId)!; return { productId: product.id, productName: product.name, unitPrice: product.discountPrice ?? product.price, quantity: item.quantity }; }) }
+      }});
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
-  try {
-    const razorpayOrder = await createRazorpayOrder({
-      amount: total * 100,
-      receipt: id,
-      notes: {
-        order_id: id,
-        name: input.data.customer.name,
-        phone: input.data.customer.phone,
-        delivery: input.data.customer.deliveryScope,
-        country: input.data.customer.country,
-        state: input.data.customer.state,
-        postal_code: input.data.customer.postalCode,
-        address: input.data.customer.address.slice(0, 240)
-      }
-    });
-
-    if (savedInDatabase) {
-      await db.order.update({ where: { id }, data: { razorpayOrderId: razorpayOrder.id } });
-      await audit("ORDER_CREATED", "Order", id, { total, razorpayOrderId: razorpayOrder.id, delivery: deliveryMetadata }).catch((error) => {
-        logServerError("order-audit", error);
-      });
-    } else {
-      await attachLocalRazorpayOrder(id, razorpayOrder.id);
+    try {
+      const razorpay = await createRazorpayOrder({ amount: order.total, receipt: order.id, notes: { order_id: order.id } });
+      await db.order.update({ where: { id: order.id }, data: { razorpayOrderId: razorpay.id, paymentStatus: "PENDING" } });
+      return NextResponse.json({ data: { id: order.id, amount: razorpay.amount, currency: razorpay.currency, keyId: env.RAZORPAY_KEY_ID, razorpayOrderId: razorpay.id } }, { status: 201 });
+    } catch (error) {
+      await releaseReservation(order.id);
+      throw error;
     }
-
-    return NextResponse.json({
-      data: {
-        id,
-        amount: razorpayOrder.amount,
-        currency: razorpayOrder.currency,
-        keyId: RAZORPAY_KEY_ID,
-        razorpayOrderId: razorpayOrder.id
-      }
-    }, { status: 201 });
   } catch (error) {
-    logServerError("razorpay-order-create", error);
-    return NextResponse.json({
-      error: error instanceof Error ? error.message : "Unable to create Razorpay payment order. Please try again."
-    }, { status: 502 });
+    logServerError("checkout-create", error);
+    if (error instanceof Error && ["OUT_OF_STOCK", "PRODUCT_UNAVAILABLE"].includes(error.message)) return NextResponse.json({ error: "An item is unavailable or out of stock. Please review your bag." }, { status: 409 });
+    return serviceUnavailable("Checkout is temporarily unavailable. No payment was created; please retry.");
   }
 }
