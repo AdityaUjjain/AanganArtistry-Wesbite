@@ -15,17 +15,22 @@ export function AdminLogin() {
     event.preventDefault();
     setLoading(true);
     setError("");
-    const data = Object.fromEntries(new FormData(event.currentTarget));
-    const response = await fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
-    const payload = await response.json();
-    if (!response.ok) {
-      setError(payload.error || "Unable to sign in.");
+    try {
+      const data = Object.fromEntries(new FormData(event.currentTarget));
+      const response = await fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setError(payload.error || "Unable to sign in.");
+        return;
+      }
+      const next = search.get("next");
+      router.replace((next?.startsWith("/admin") ? next : "/admin") as Route);
+      router.refresh();
+    } catch {
+      setError("Unable to reach the server. Please try again.");
+    } finally {
       setLoading(false);
-      return;
     }
-    const next = search.get("next");
-    router.replace((next?.startsWith("/admin") ? next : "/admin") as Route);
-    router.refresh();
   }
   return (
     <main className="admin-login-page">

@@ -11,9 +11,10 @@ export async function POST(request: Request) {
   const input = loginSchema.safeParse(await request.json().catch(() => null));
   if (!input.success) return NextResponse.json({ error: "Invalid credentials." }, { status: 400 });
   try {
-    const user = await db.user.findUnique({ where: { email: input.data.email.toLowerCase() } });
+    const email = input.data.email.trim().toLowerCase();
+    const user = await db.user.findUnique({ where: { email } });
     if (!user?.active || !(await bcrypt.compare(input.data.password, user.passwordHash))) {
-      await audit("LOGIN_FAILED", "User", user?.id, { email: input.data.email });
+      await audit("LOGIN_FAILED", "User", user?.id, { email });
       return NextResponse.json({ error: "Invalid credentials." }, { status: 401 });
     }
     const authUser = { id: user.id, email: user.email, name: user.name, role: user.role };
