@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { env } from "@/lib/env";
+import { getPaymentEnv } from "@/lib/env";
 import { createRazorpayOrder } from "@/lib/razorpay";
 import { logServerError, serviceUnavailable } from "@/lib/runtime";
 
@@ -34,8 +34,15 @@ async function releaseReservation(orderId: string) {
 export async function POST(request: Request) {
   const input = checkoutSchema.safeParse(await request.json().catch(() => null));
   if (!input.success) return NextResponse.json({ error: "Please check the checkout details." }, { status: 400 });
+  let paymentEnv;
+  try {
+    paymentEnv = getPaymentEnv();
+  } catch (error) {
+    logServerError("payment-configuration", error);
+    return serviceUnavailable("Checkout is temporarily unavailable.");
+  }
   const existing = await db.order.findUnique({ where: { checkoutIdempotencyKey: input.data.checkoutIdempotencyKey } }).catch(() => null);
-  if (existing?.razorpayOrderId) return NextResponse.json({ data: { id: existing.id, amount: existing.total, currency: "INR", keyId: env.RAZORPAY_KEY_ID, razorpayOrderId: existing.razorpayOrderId } });
+  if (existing?.razorpayOrderId) return NextResponse.json({ data: { id: existing.id, amount: existing.total, currency: "INR", keyId: paymentEnv.RAZORPAY_KEY_ID, razorpayOrderId: existing.razorpayOrderId } });
 
   const id = `AA-${Date.now().toString(36).toUpperCase()}-${randomBytes(2).toString("hex").toUpperCase()}`;
   try {
@@ -68,7 +75,7 @@ export async function POST(request: Request) {
     try {
       const razorpay = await createRazorpayOrder({ amount: order.total, receipt: order.id, notes: { order_id: order.id } });
       await db.order.update({ where: { id: order.id }, data: { razorpayOrderId: razorpay.id, paymentStatus: "PENDING" } });
-      return NextResponse.json({ data: { id: order.id, amount: razorpay.amount, currency: razorpay.currency, keyId: env.RAZORPAY_KEY_ID, razorpayOrderId: razorpay.id } }, { status: 201 });
+      return NextResponse.json({ data: { id: order.id, amount: razorpay.amount, currency: razorpay.currency, keyId: paymentEnv.RAZORPAY_KEY_ID, razorpayOrderId: razorpay.id } }, { status: 201 });
     } catch (error) {
       await releaseReservation(order.id);
       throw error;

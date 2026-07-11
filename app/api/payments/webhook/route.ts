@@ -7,8 +7,8 @@ import { logServerError } from "@/lib/runtime";
 export async function POST(request: Request) {
   const rawBody = await request.text();
   const signature = request.headers.get("x-razorpay-signature") ?? "";
-  if (!signature || !verifyRazorpayWebhook(rawBody, signature)) return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
   try {
+    if (!signature || !verifyRazorpayWebhook(rawBody, signature)) return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
     const payload = JSON.parse(rawBody) as { id?: string; event?: string; payload?: { payment?: { entity?: { order_id?: string; id?: string } } } };
     const eventId = payload.id ?? createHash("sha256").update(rawBody).digest("hex");
     const existing = await db.webhookEvent.findUnique({ where: { id: eventId } });

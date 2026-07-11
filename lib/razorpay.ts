@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-import { env } from "@/lib/env";
+import { getPaymentEnv } from "@/lib/env";
 
 type RazorpayOrderResponse = {
   id: string;
@@ -14,6 +14,7 @@ type RazorpayOrderResponse = {
 };
 
 export async function createRazorpayOrder(input: { amount: number; currency?: string; receipt: string; notes?: Record<string, string> }) {
+  const env = getPaymentEnv();
   const response = await fetch("https://api.razorpay.com/v1/orders", {
     method: "POST",
     headers: {
@@ -44,6 +45,7 @@ export function verifyRazorpaySignature(input: {
   razorpayPaymentId: string;
   razorpaySignature: string;
 }) {
+  const env = getPaymentEnv();
   const expected = createHmac("sha256", env.RAZORPAY_KEY_SECRET)
     .update(`${input.razorpayOrderId}|${input.razorpayPaymentId}`)
     .digest("hex");
@@ -54,6 +56,7 @@ export function verifyRazorpaySignature(input: {
 }
 
 export function verifyRazorpayWebhook(rawBody: string, signature: string) {
+  const env = getPaymentEnv();
   const expected = createHmac("sha256", env.RAZORPAY_WEBHOOK_SECRET).update(rawBody).digest("hex");
   const received = Buffer.from(signature, "hex");
   const computed = Buffer.from(expected, "hex");

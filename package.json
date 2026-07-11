@@ -9,14 +9,15 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "type-check": "tsc --noEmit",
-    "test": "node --test tests/store.test.mjs",
+    "test": "node --test tests",
     "check": "npm run typecheck && npm run lint && npm test && npm run build",
     "postinstall": "prisma generate",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "release:build": "prisma generate && prisma migrate deploy && next build"
   },
   "dependencies": {
     "@fontsource-variable/manrope": "^5.2.8",
